@@ -1,0 +1,205 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String         @id @default(uuid()) @db.VarChar
+  email         String?        @unique(map: "ix_users_email") @db.VarChar
+  name          String?        @db.VarChar
+  password      String?        @db.VarChar
+  role          String?        @db.VarChar // "admin", "user", etc.
+  status        String?        @default("ACTIVE") @db.VarChar
+  createdAt     DateTime?      @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt     DateTime?      @updatedAt @map("updated_at") @db.Timestamp(6)
+  
+  // Existing Relations
+  audit_logs    AuditLog[]
+  interactions  interactions[]
+  subscriptions Subscription[]
+  
+  // New Relations for Node Backend
+  projects      Project[]
+  chatSessions  ChatSession[]
+  documents     Document[]
+  apiKeys       ApiKey[]
+  invoices      Invoice[]
+  teamMembers   TeamMember[]
+
+  @@index([id], map: "ix_users_id")
+  @@map("users")
+}
+
+model Subscription {
+  id                 String    @id @default(uuid()) @db.VarChar
+  user_id            String?   @db.VarChar
+  plan               String?   @db.VarChar
+  status             String?   @db.VarChar
+  amount             Float?
+  currency           String?   @db.VarChar
+  current_period_end DateTime? @db.Timestamp(6)
+  users              User?     @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([id], map: "ix_subscriptions_id")
+  @@map("subscriptions")
+}
+
+model AuditLog {
+  id        Int       @id @default(autoincrement())
+  userId    String?   @map("user_id") @db.VarChar
+  action    String?   @db.VarChar
+  details   String?   @db.VarChar
+  timestamp DateTime? @default(now()) @db.Timestamp(6)
+  user      User?     @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([id], map: "ix_audit_logs_id")
+  @@map("audit_logs")
+}
+
+model interactions {
+  id         Int       @id @default(autoincrement())
+  user_id    String?   @db.VarChar
+  prompt     String?   @db.VarChar
+  response   String?   @db.VarChar
+  feedback   Int?
+  correction String?   @db.VarChar
+  timestamp  DateTime? @db.Timestamp(6)
+  users      User?     @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([id], map: "ix_interactions_id")
+}
+
+// New Models for Node Backend (Project, Chat, Documents)
+
+model Project {
+  id          String        @id @default(uuid()) @db.VarChar
+  userId      String        @map("user_id") @db.VarChar
+  name        String        @db.VarChar
+  description String?       @db.VarChar
+  status      String        @default("ACTIVE") @db.VarChar // ACTIVE, ARCHIVED, COMPLETED
+  created_at  DateTime      @default(now()) @db.Timestamp(6)
+  updated_at  DateTime      @updatedAt @db.Timestamp(6)
+
+  // Relations
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chatSessions ChatSession[]
+
+  @@index([userId], map: "ix_projects_user_id")
+  @@map("projects")
+}
+
+model ChatSession {
+  id          String        @id @default(uuid()) @db.VarChar
+  userId      String        @map("user_id") @db.VarChar
+  projectId   String?       @map("project_id") @db.VarChar
+  title       String?       @db.VarChar
+  created_at  DateTime      @default(now()) @db.Timestamp(6)
+  updated_at  DateTime      @updatedAt @db.Timestamp(6)
+  
+  // Relations
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project     Project?      @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  messages    ChatMessage[]
+  
+  @@index([userId], map: "ix_chat_sessions_user_id")
+  @@index([projectId], map: "ix_chat_sessions_project_id")
+  @@map("chat_sessions")
+}
+
+model ChatMessage {
+  id            String      @id @default(uuid()) @db.VarChar
+  sessionId     String      @map("session_id") @db.VarChar
+  role          String      @db.VarChar // USER, ASSISTANT, SYSTEM
+  content       String      @db.Text
+  metadata      Json?
+  created_at    DateTime    @default(now()) @db.Timestamp(6)
+  
+  // Relations
+  session       ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  
+  @@index([sessionId], map: "ix_chat_messages_session_id")
+  @@map("chat_messages")
+}
+
+model Document {
+  id          String         @id @default(uuid()) @db.VarChar
+  userId      String         @map("user_id") @db.VarChar
+  name        String         @db.VarChar
+  type        String         @db.VarChar // POLICY, REPORT, ANALYSIS, GENERATED
+  fileUrl     String         @map("file_url") @db.VarChar
+  fileSize    Int            @map("file_size")
+  mimeType    String         @map("mime_type") @db.VarChar
+  status      String         @default("PROCESSING") @db.VarChar // PROCESSING, COMPLETED, FAILED
+  analysisResult Json?       @map("analysis_result")
+  created_at  DateTime       @default(now()) @db.Timestamp(6)
+  updated_at  DateTime       @updatedAt @db.Timestamp(6)
+  
+  // Relations
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId], map: "ix_documents_user_id")
+  @@map("documents")
+}
+
+model ApiKey {
+  id          String    @id @default(uuid()) @db.VarChar
+  userId      String    @map("user_id") @db.VarChar
+  name        String    @db.VarChar
+  key         String    @unique(map: "ix_api_keys_key") @db.VarChar
+  lastUsedAt  DateTime? @map("last_used_at") @db.Timestamp(6)
+  expiresAt   DateTime? @map("expires_at") @db.Timestamp(6)
+  created_at  DateTime  @default(now()) @db.Timestamp(6)
+  updated_at  DateTime  @updatedAt @db.Timestamp(6)
+  
+  // Relations
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId], map: "ix_api_keys_user_id")
+  @@map("api_keys")
+}
+
+model TeamMember {
+  id          String           @id @default(uuid()) @db.VarChar
+  userId      String           @map("user_id") @db.VarChar
+  email       String           @db.VarChar
+  name        String?          @db.VarChar
+  role        String           @db.VarChar // ADMIN, EDITOR, VIEWER
+  status      String           @default("PENDING") @db.VarChar // ACTIVE, PENDING, REMOVED
+  invitedAt   DateTime         @default(now()) @map("invited_at") @db.Timestamp(6)
+  joinedAt    DateTime?        @map("joined_at") @db.Timestamp(6)
+  created_at  DateTime         @default(now()) @db.Timestamp(6)
+  updated_at  DateTime         @updatedAt @db.Timestamp(6)
+  
+  // Relations
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId], map: "ix_team_members_user_id")
+  @@index([email], map: "ix_team_members_email")
+  @@map("team_members")
+}
+
+model Invoice {
+  id              String        @id @default(uuid()) @db.VarChar
+  userId          String        @map("user_id") @db.VarChar
+  subscriptionId  String?       @map("subscription_id") @db.VarChar
+  amount          Decimal       @db.Decimal(10, 2)
+  currency        String        @default("GBP") @db.VarChar
+  status          String        @db.VarChar // PAID, PENDING, FAILED, REFUNDED
+  description     String        @db.VarChar
+  stripeInvoiceId String?       @map("stripe_invoice_id") @db.VarChar
+  paidAt          DateTime?     @map("paid_at") @db.Timestamp(6)
+  dueDate         DateTime?     @map("due_date") @db.Timestamp(6)
+  created_at      DateTime      @default(now()) @db.Timestamp(6)
+  updated_at      DateTime      @updatedAt @db.Timestamp(6)
+  
+  // Relations
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId], map: "ix_invoices_user_id")
+  @@index([stripeInvoiceId], map: "ix_invoices_stripe_invoice_id")
+  @@map("invoices")
+}

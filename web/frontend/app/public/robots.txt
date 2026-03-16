@@ -1,0 +1,48 @@
+# Robots.txt for Aegis Legal
+# https://aegislegal.ai/robots.txt
+
+# Allow all crawlers
+User-agent: *
+Allow: /
+
+# Disallow authenticated/private areas
+Disallow: /dashboard
+Disallow: /chat
+Disallow: /policy-analysis
+Disallow: /policy-generator
+Disallow: /reports
+Disallow: /team
+Disallow: /billing
+Disallow: /settings
+Disallow: /admin
+
+# Disallow API endpoints
+Disallow: /api/
+
+# Allow public pages
+Allow: /
+Allow: /about
+Allow: /contact
+Allow: /privacy
+Allow: /terms
+Allow: /login
+Allow: /signup
+
+# Sitemap location
+Sitemap: https://aegislegal.ai/sitemap.xml
+
+# Crawl delay (optional - be nice to servers)
+Crawl-delay: 1
+
+# Specific bot rules
+User-agent: Googlebot
+Allow: /
+Crawl-delay: 0
+
+User-agent: Bingbot
+Allow: /
+Crawl-delay: 0
+
+User-agent: Slurp
+Allow: /
+Crawl-delay: 1

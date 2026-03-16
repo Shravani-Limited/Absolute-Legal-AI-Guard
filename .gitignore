@@ -1,0 +1,21 @@
+# Shravani-Limited: Intelligence Protection
+# Exclude Massive Data Shards
+data/*.jsonl
+data/corpus/
+*.bin
+*.pt
+*.pth
+*.safetensors
+*.log
+
+# Environments & OS
+venv/
+venv_train/
+.env
+.ipynb_checkpoints/
+__pycache__/
+*.pyc
+
+# Project Specific
+absolute-senior-partner-32b/
+checkpoint-*/

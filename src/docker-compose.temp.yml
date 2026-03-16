@@ -1,0 +1,130 @@
+version: '3.8'
+
+services:
+  # 1. Database Service
+  db:
+    image: postgres:15-alpine
+    container_name: legal_ai_db
+    volumes:
+      - ./pgdata:/var/lib/postgresql/data
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=legal_ai_guard
+    networks:
+      - legal_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # 2. AI Inference Server (vLLM)
+  # Disabled temporarily due to training
+  vllm:
+    image: vllm/vllm-openai:v0.6.3
+    container_name: legal_ai_vllm
+    runtime: nvidia
+    shm_size: '16gb'
+    volumes:
+      - /home/ubuntu/.cache/huggingface:/root/.cache/huggingface
+      - /home/ubuntu/DeployFlow-Guard/legal-ai-guard-ultra-master:/app/trained_model_backup
+    environment:
+      - HF_TOKEN=${HF_TOKEN}
+    command: >
+      --model Qwen/Qwen2.5-14B-Instruct
+      --served-model-name legal-guard
+      --enable-lora
+      --lora-modules legal-guard=/app/trained_model_backup
+      --chat-template /app/trained_model_backup/chat_template.jinja
+      --max-lora-rank 64
+      --max-model-len 4096
+      --enable-prefix-caching
+      --gpu-memory-utilization 0.9
+      --trust-remote-code
+      --dtype bfloat16
+    networks:
+      - legal_net
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  # 3. Node.js Backend Service (Secondary API)
+  backend:
+    build:
+      context: ./web/frontend/app/backend
+      dockerfile: Dockerfile
+    container_name: legal_ai_backend_node
+    environment:
+      - NODE_ENV=production
+      - PORT=3001
+      - DATABASE_URL=postgresql://postgres:postgres@db:5432/legal_ai_guard?sslmode=disable
+      - JWT_SECRET=${JWT_SECRET}
+      - JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET}
+      - JWT_EXPIRES_IN=7d
+      - JWT_REFRESH_EXPIRES_IN=30d
+      - SENDER_API_TOKEN=${SENDER_API_TOKEN}
+      - SENDER_FROM_EMAIL=${SENDER_FROM_EMAIL:-noreply@aegislegal.ai}
+      - SENDER_FROM_NAME=${SENDER_FROM_NAME:-Aegis Legal}
+      - RECAPTCHA_SECRET_KEY=${RECAPTCHA_SECRET_KEY}
+      - RECAPTCHA_SCORE_THRESHOLD=0.5
+      - STRIPE_SECRET_KEY=${STRIPE_SECRET_KEY}
+      - STRIPE_PUBLISHABLE_KEY=${STRIPE_PUBLISHABLE_KEY}
+      - STRIPE_WEBHOOK_SECRET=${STRIPE_WEBHOOK_SECRET}
+      - FRONTEND_URL=https://aegislegal.ai
+      - AI_SERVICE_URL=http://ai_backend:8000
+    depends_on:
+      db:
+        condition: service_healthy
+      # Removed ai_backend dependency to allow UI startup during training
+    networks:
+      - legal_net
+    ports:
+      - "3001:3001"
+
+  # 4. Python AI Backend Service (Primary API)
+  ai_backend:
+    build:
+      context: ./web/backend
+      dockerfile: Dockerfile
+    container_name: legal_ai_backend_python
+    volumes:
+      - ./web/backend:/app
+    environment:
+      - DATABASE_URL=postgresql://postgres:postgres@db:5432/legal_ai_guard
+      - HF_TOKEN=${HF_TOKEN} 
+      - LOAD_AI_MODELS=true
+      - VLLM_URL=http://vllm:8000/v1
+      - MODEL_ID=legal-guard
+    depends_on:
+      db:
+        condition: service_healthy
+      # Removed vllm dependency to allow start without AI engine
+    networks:
+      - legal_net
+    ports:
+      - "8000:8000"
+
+  # 5. Frontend Service (React + Nginx Proxy)
+  frontend:
+    build:
+      context: ./web/frontend/app
+      dockerfile: Dockerfile
+    container_name: legal_ai_frontend
+    environment:
+      - VITE_API_BASE_URL=/api
+    depends_on:
+      - backend
+    networks:
+      - legal_net
+    ports:
+      - "80:80"
+      - "443:443"
+
+networks:
+  legal_net:
+    driver: bridge
